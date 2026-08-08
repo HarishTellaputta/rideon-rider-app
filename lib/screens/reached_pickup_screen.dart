@@ -1,10 +1,123 @@
 import 'package:flutter/material.dart';
+import '../services/rider_service.dart';
 
-class ReachedPickupScreen extends StatelessWidget {
+class ReachedPickupScreen extends StatefulWidget {
   const ReachedPickupScreen({super.key});
 
   @override
+  State<ReachedPickupScreen> createState() =>
+      _ReachedPickupScreenState();
+}
+
+class _ReachedPickupScreenState extends State<ReachedPickupScreen> {
+  Map<String, dynamic>? ride;
+
+  final TextEditingController otpController =
+      TextEditingController();
+
+  final RiderService riderService = RiderService();
+
+  bool isStartingRide = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    if (ride == null) {
+      ride =
+          ModalRoute.of(context)!.settings.arguments
+              as Map<String, dynamic>;
+    }
+  }
+
+  @override
+  void dispose() {
+    otpController.dispose();
+    super.dispose();
+  }
+
+  Future<void> startRide() async {
+    if (ride == null) return;
+
+    final otp = otpController.text.trim();
+
+    if (otp.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Please enter passenger OTP"),
+        ),
+      );
+      return;
+    }
+
+    final rideUuid = ride!["rideUuid"];
+
+    print("Ride UUID: $rideUuid");
+    print("Entered OTP: $otp");
+
+    setState(() {
+      isStartingRide = true;
+    });
+
+    try {
+      final success = await riderService.startRide(
+        rideUuid,
+      );
+
+      if (!mounted) return;
+
+      if (success) {
+        print("Ride Started Successfully");
+
+        Navigator.pushNamed(
+          context,
+          "/rideStarted",
+          arguments: ride,
+        );
+      } else {
+        print("Failed to start ride");
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Failed to start ride"),
+          ),
+        );
+      }
+    } catch (e) {
+      print("Start Ride Error: $e");
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Something went wrong"),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isStartingRide = false;
+        });
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (ride == null) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    final pickupAddress =
+        ride!["pickupAddress"] ?? "Pickup Location";
+
+    final dropAddress =
+        ride!["dropAddress"] ?? "Drop Location";
+
     return Scaffold(
       appBar: AppBar(
         title: const Text("Reached Pickup"),
@@ -16,9 +129,8 @@ class ReachedPickupScreen extends StatelessWidget {
 
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
 
-            // Location Status
+          children: [
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
@@ -30,7 +142,6 @@ class ReachedPickupScreen extends StatelessWidget {
 
               child: const Column(
                 children: [
-
                   Icon(
                     Icons.location_on,
                     size: 60,
@@ -47,14 +158,11 @@ class ReachedPickupScreen extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-
                 ],
               ),
             ),
 
-
             const SizedBox(height: 20),
-
 
             const Text(
               "Passenger Details",
@@ -64,9 +172,7 @@ class ReachedPickupScreen extends StatelessWidget {
               ),
             ),
 
-
             const SizedBox(height: 10),
-
 
             Card(
               child: ListTile(
@@ -75,37 +181,37 @@ class ReachedPickupScreen extends StatelessWidget {
                 ),
 
                 title: const Text(
-                  "Ramesh Kumar",
+                  "Passenger",
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                   ),
                 ),
 
-                subtitle: const Text(
-                  "Pickup: MG Road, Khammam",
+                subtitle: Text(
+                  "Pickup: $pickupAddress\n"
+                  "Drop: $dropAddress",
                 ),
 
                 trailing: IconButton(
                   icon: const Icon(Icons.call),
-                  onPressed: () {},
+                  onPressed: () {
+                    // Call functionality later
+                  },
                 ),
               ),
             ),
 
-
             const SizedBox(height: 20),
 
-
-            // OTP Verification
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
 
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment:
+                      CrossAxisAlignment.start,
 
                   children: [
-
                     const Text(
                       "Ask passenger for OTP",
                       style: TextStyle(
@@ -115,53 +221,45 @@ class ReachedPickupScreen extends StatelessWidget {
 
                     const SizedBox(height: 12),
 
+                    TextField(
+                      controller: otpController,
+                      keyboardType: TextInputType.number,
 
-                    Row(
-                      children: [
+                      decoration: InputDecoration(
+                        hintText: "Enter OTP",
 
-                        Expanded(
-                          child: TextField(
-                            keyboardType: TextInputType.number,
-
-                            decoration: InputDecoration(
-                              hintText: "Enter OTP",
-                              border: OutlineInputBorder(
-                                borderRadius:
-                                    BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(10),
                         ),
-
-                      ],
+                      ),
                     ),
-
                   ],
                 ),
               ),
             ),
 
-
+            const SizedBox(height: 20),
 
             SizedBox(
               width: double.infinity,
 
               child: ElevatedButton(
-                onPressed: () {
+                onPressed:
+                    isStartingRide ? null : startRide,
 
-                  Navigator.pushNamed(
-                    context,
-                    "/rideStarted",
-                  );
-
-                },
-
-                child: const Text(
-                  "Start Ride",
-                ),
+                child: isStartingRide
+                    ? const SizedBox(
+                        height: 22,
+                        width: 22,
+                        child:
+                            CircularProgressIndicator(
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text("Start Ride"),
               ),
             ),
-
           ],
         ),
       ),
