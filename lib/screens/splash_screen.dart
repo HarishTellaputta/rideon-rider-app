@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'login_screen.dart';
+import '../services/shared_pref_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -11,19 +12,26 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  final SharedPrefService sharedPrefService = SharedPrefService();
 
   @override
   void initState() {
     super.initState();
+    checkLogin();
+  }
 
-    Timer(const Duration(seconds: 3), () {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const LoginScreen(),
-        ),
-      );
-    });
+  Future<void> checkLogin() async {
+    await Future.delayed(const Duration(seconds: 2));
+
+    final token = await SharedPrefService.getToken();
+
+    if (!mounted) return;
+
+    if (token != null && token.isNotEmpty) {
+      Navigator.pushReplacementNamed(context, "/main");
+    } else {
+      Navigator.pushReplacementNamed(context, "/login");
+    }
   }
 
   @override
@@ -36,12 +44,7 @@ class _SplashScreenState extends State<SplashScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
 
           children: [
-
-            const Icon(
-              Icons.delivery_dining,
-              color: Colors.white,
-              size: 100,
-            ),
+            const Icon(Icons.delivery_dining, color: Colors.white, size: 100),
 
             const SizedBox(height: 20),
 
@@ -56,9 +59,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
             const SizedBox(height: 15),
 
-            const CircularProgressIndicator(
-              color: Colors.white,
-            ),
+            const CircularProgressIndicator(color: Colors.white),
           ],
         ),
       ),

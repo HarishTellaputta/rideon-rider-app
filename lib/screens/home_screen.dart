@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:rideon_driver_app/widgets/ride_request_card.dart';
 import 'dart:async';
+import '../services/rider_service.dart';
+import '../services/location_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -10,40 +12,139 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  bool isOnline = true;
+  bool isOnline = false;
   int timeLeft = 15;
+  Timer? timer; // Ride countdown
+  Timer? locationTimer; // GPS updates
+  bool isSendingLocation = false;
+  final RiderService riderService = RiderService();
+  final locationService = LocationService();
 
-  bool showRideRequest = true;
+  String driverName = "";
 
-  Timer? timer;
-
-  void startTimer() {
-    timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (timeLeft > 0) {
-        setState(() {
-          timeLeft--;
-        });
-      } else {
-        timer.cancel();
-
-        setState(() {
-          showRideRequest = false;
-        });
-      }
-    });
-  }
+  List rideRequests = [];
+  bool isLoadingRequests = true;
 
   @override
   void initState() {
     super.initState();
-
-    startTimer();
+    print("HomeScreen initState: ${hashCode}");
+    loadProfile();
+    loadAvailability();
+    loadRideRequests();
+    getLocation();
   }
 
   @override
   void dispose() {
+    print("HomeScreen initState: ${hashCode}");
     timer?.cancel();
+    locationTimer?.cancel();
+
     super.dispose();
+  }
+
+  Future<void> loadProfile() async {
+    final response = await riderService.getProfile();
+
+    print(response);
+
+    if (response != null) {
+      setState(() {
+        driverName =
+            "${response["data"]["firstName"]} ${response["data"]["lastName"]}";
+      });
+    }
+  }
+
+  Future<void> loadAvailability() async {
+    final status = await riderService.getAvailability();
+
+    if (status != null) {
+      setState(() {
+        isOnline = status == "ONLINE";
+      });
+
+      if (isOnline) {
+        startLocationUpdates();
+      } else {
+        locationTimer?.cancel();
+        locationTimer = null;
+      }
+    }
+  }
+
+  Future<void> loadRideRequests() async {
+    final data = await riderService.getRideRequests();
+
+    if (data != null) {
+      setState(() {
+        rideRequests = data;
+        isLoadingRequests = false;
+      });
+    } else {
+      setState(() {
+        isLoadingRequests = false;
+      });
+    }
+  }
+
+  Future<void> sendLocation() async {
+    if (isSendingLocation) {
+      print("Location update already running");
+      return;
+    }
+
+    isSendingLocation = true;
+
+    try {
+      final position = await locationService.getCurrentLocation();
+
+      if (position == null) return;
+
+      print("Sending Location...");
+
+      await riderService.updateLocation(
+        position.latitude,
+        position.longitude,
+        position.accuracy,
+        position.speed * 3.6,
+        position.heading,
+      );
+    } finally {
+      isSendingLocation = false;
+    }
+  }
+
+  void startLocationUpdates() {
+    print("startLocationUpdates: ${hashCode}");
+    if (locationTimer?.isActive ?? false) {
+      print("Location timer already running");
+      return;
+    }
+
+    print("Starting Location Timer");
+
+    locationTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => sendLocation(),
+    );
+  }
+
+  Future<void> getLocation() async {
+    final position = await locationService.getCurrentLocation();
+
+    if (position != null) {
+      print(position.latitude);
+
+      print(position.longitude);
+
+      print(position.speed);
+
+      print(position.heading);
+
+      print(position.accuracy);
+    }
   }
 
   @override
@@ -65,9 +166,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
             const SizedBox(height: 5),
 
-            const Text(
-              "Captain Harish",
-              style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+            Text(
+              driverName.isEmpty ? "Loading..." : driverName,
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
             ),
 
             const SizedBox(height: 25),
@@ -106,10 +207,22 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
 
                     ElevatedButton(
-                      onPressed: () {
-                        setState(() {
-                          isOnline = !isOnline;
-                        });
+                      onPressed: () async {
+                        String? status;
+
+                        if (isOnline) {
+                          status = await riderService.goOffline();
+
+                          locationTimer?.cancel();
+                        } else {
+                          status = await riderService.goOnline();
+                        }
+
+                        if (status != null) {
+                          setState(() {
+                            isOnline = status == "ONLINE";
+                          });
+                        }
                       },
 
                       child: Text(isOnline ? "Go Offline" : "Go Online"),
@@ -205,35 +318,67 @@ class _HomeScreenState extends State<HomeScreen> {
 
             const SizedBox(height: 15),
 
-            showRideRequest
-                ? RideRequestCard(
-                    timeLeft: timeLeft,
-
-                    onAccept: () {
-                      timer?.cancel();
-
-                      Navigator.pushNamed(context, "/pickup");
-                    },
-
-                    onReject: () {
-                      timer?.cancel();
-
-                      setState(() {
-                        showRideRequest = false;
-                      });
-                    },
-                  )
-                : const Card(
+            isLoadingRequests
+                ? const Center(child: CircularProgressIndicator())
+                : rideRequests.isEmpty
+                ? const Card(
                     child: Padding(
-                      padding: EdgeInsets.all(30),
-
-                      child: Center(
-                        child: Text(
-                          "No Ride Requests",
-                          style: TextStyle(fontSize: 20),
-                        ),
-                      ),
+                      padding: EdgeInsets.all(25),
+                      child: Center(child: Text("No Ride Requests")),
                     ),
+                  )
+                : ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: rideRequests.length,
+                    itemBuilder: (context, index) {
+                      final ride = rideRequests[index];
+
+                      return RideRequestCard(
+                        ride: ride,
+                        timeLeft: 15,
+                        onAccept: () async {
+                          final success = await riderService.acceptRide(
+                            ride["rideUuid"],
+                          );
+
+                          if (!context.mounted) return;
+
+                          if (success) {
+                            print("Ride Accepted");
+
+                            Navigator.pushNamed(
+                              context,
+                              "/pickup",
+                              arguments: ride,
+                            );
+                          } else {
+                            print("Failed to accept ride");
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text("Failed to accept ride"),
+                              ),
+                            );
+                          }
+                        },
+                        onReject: () async {
+                          final success = await riderService.rejectRide(
+                            ride["rideUuid"],
+                          );
+
+                          if (success) {
+                            print("Ride Rejected");
+
+                            setState(() {
+                              rideRequests.removeAt(index);
+                            });
+                          } else {
+                            print("Reject Failed");
+                          }
+                        },
+                      );
+                    },
                   ),
           ],
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'otp_screen.dart';
+import '../services/auth_rider_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -9,41 +10,29 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-
   final TextEditingController phoneController = TextEditingController();
+  final AuthService authRiderService = AuthService();
+  bool isLoading = false;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-
-      appBar: AppBar(
-        title: const Text("Captain's Login"),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text("Captain's Login"), centerTitle: true),
 
       body: Padding(
         padding: const EdgeInsets.all(20),
 
         child: Column(
-
           children: [
-
             const SizedBox(height: 50),
 
-            const Icon(
-              Icons.delivery_dining,
-              size: 100,
-              color: Colors.blue,
-            ),
+            const Icon(Icons.delivery_dining, size: 100, color: Colors.blue),
 
             const SizedBox(height: 30),
 
             const Text(
-              "Welcome Driver",
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-              ),
+              "Welcome",
+              style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
             ),
 
             const SizedBox(height: 40),
@@ -69,24 +58,51 @@ class _LoginScreenState extends State<LoginScreen> {
               height: 55,
 
               child: ElevatedButton(
+                onPressed: isLoading
+                    ? null
+                    : () async {
+                        final mobile = phoneController.text.trim();
 
-                onPressed: () {
+                        if (mobile.length != 10) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                "Please enter a valid 10-digit mobile number",
+                              ),
+                            ),
+                          );
+                          return;
+                        }
 
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => OTPVerificationScreen(
-                        mobile: phoneController.text,
-                      ),
-                    ),
-                  );
+                        setState(() {
+                          isLoading = true;
+                        });
 
-                },
+                        final response = await authRiderService.sendOtp(mobile);
 
-                child: const Text(
-                  "Send OTP",
-                  style: TextStyle(fontSize: 18),
-                ),
+                        setState(() {
+                          isLoading = false;
+                        });
+
+                        if (!mounted) return;
+
+                        if (response != null && response["success"] == true) {
+                           final otp = response["data"]["otp"];
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  OTPVerificationScreen(mobile: mobile, otp: otp),
+                            ),
+                          );
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text("Failed to send OTP")),
+                          );
+                        }
+                      },
+
+                child: const Text("Send OTP", style: TextStyle(fontSize: 18)),
               ),
             ),
           ],
